@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tuyou"
+version = "0.1.0"
+description = "A local stand-in for the Tuya cloud that Tuya devices can activate against and connect to"
+requires-python = ">=3.10"
+license = "GPL-3.0-or-later"
+dependencies = ["cryptography>=43", "pyOpenSSL>=24.2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+tuyou = "tuyou.__main__:main"
+
+[tool.setuptools]
+packages = ["tuyou"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
