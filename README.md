@@ -17,7 +17,7 @@ pip install .
 sudo .venv/bin/tuyou serve --address 192.168.1.10
 ```
 
-Use the machine's own LAN address. `sudo` is there because the ports are below 1024. If another program already uses port 53, such as systemd-resolved or Pi-hole, add `--no-dns` and redirect the names there instead.
+Use the machine's own LAN address. `sudo` is there because the ports are below 1024. Tuyou listens only on that address, so it can run next to systemd-resolved. If another program already uses port 53 there, such as Pi-hole, add `--no-dns` and redirect the names in that program instead.
 
 | Port | Used for |
 |---|---|
@@ -25,6 +25,10 @@ Use the machine's own LAN address. `sudo` is there because the ports are below 1
 | 80, 443, 4433 | device API |
 | 1883, 8883, 8886 | MQTT |
 | 8080 (localhost only) | control API |
+
+## Try one device first
+
+`tuyou serve --watch` only logs how a device connects and leaves its pairing alone. [docs/test-a-device.md](docs/test-a-device.md) has the steps, including how to send just one device to it from a GL.iNet or other OpenWrt router.
 
 ## Send your devices to it
 

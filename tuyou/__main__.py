@@ -100,10 +100,13 @@ def main() -> None:
     p = sub.add_parser("serve", help="run the server")
     p.add_argument("--address", help="this machine's IPv4 address on your network")
     p.add_argument("--data", type=Path, default=Path("data"), help="where keys and certificates go")
+    p.add_argument("--bind", default="", help="address to listen on (default: the --address value)")
     p.add_argument("--api-bind", default="127.0.0.1", help="control API address; needs a token if not local")
     p.add_argument("--api-port", type=int, default=8080)
     p.add_argument("--upstream-dns", default="", help="forward other DNS lookups here")
     p.add_argument("--no-dns", action="store_true", help="your router redirects the names instead")
+    p.add_argument("--watch", action="store_true",
+                   help="only log how devices connect: answer no requests, change nothing on them")
     p.add_argument("--offer-psk", action="store_true", help="also offer encrypted PSK endpoints")
     p.add_argument("--utc-offset", default="+00:00", help="time zone for devices, for example +01:00")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -127,6 +130,7 @@ def main() -> None:
         logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                             format="%(asctime)s %(levelname)-7s %(message)s")
         config = Config(address=args.address or local_address(), data=args.data,
+                        bind=args.bind, watch=args.watch,
                         api_bind=args.api_bind, api_port=args.api_port, api_token=args.token,
                         upstream_dns=args.upstream_dns, offer_psk=args.offer_psk,
                         utc_offset=args.utc_offset, dns_port=None if args.no_dns else 53)
