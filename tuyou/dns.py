@@ -61,6 +61,7 @@ class DNSServer(asyncio.DatagramProtocol):
             answer = self.address if kind == TYPE_A else None
             self.transport.sendto(build_reply(packet, end, answer), peer)
         elif self.upstream:
+            log.debug("%s asked for %s, passed on", peer[0], name)
             task = asyncio.create_task(self._forward(packet, end, peer))
             self.tasks.add(task)
             task.add_done_callback(self.tasks.discard)

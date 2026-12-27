@@ -11,6 +11,7 @@ from .http import serve_http
 from .mqtt import MQTTServer
 from .store import Store
 from .tls import DeviceTLS, ensure_certificates
+from .watch import watch_http, watch_mqtt
 
 log = logging.getLogger("tuyou")
 
@@ -19,12 +20,13 @@ log = logging.getLogger("tuyou")
 class Config:
     address: str  # the IPv4 address devices reach this machine on
     data: Path = Path("data")
-    bind: str = "0.0.0.0"
+    bind: str = ""  # defaults to address, which leaves local resolvers on 127.0.0.x alone
     api_bind: str = "127.0.0.1"
     api_port: int = 8080
     api_token: str = ""
     upstream_dns: str = ""
     offer_psk: bool = False
+    watch: bool = False  # log what devices do, answer nothing but DNS
     utc_offset: str = "+00:00"
     http_ports: list[int] = field(default_factory=lambda: [80])
     https_ports: list[int] = field(default_factory=lambda: [443, 4433])
@@ -78,22 +80,28 @@ class Server:
         async def control_http(reader, writer):
             await serve_http(reader, writer, self.api.handle, "application/json")
 
+        bind = c.bind or c.address
+        device_mqtt = self.mqtt.handle
+        if c.watch:
+            device_http, device_mqtt = watch_http, watch_mqtt
         try:
             for ports, handler, tls in ((c.http_ports, device_http, False),
                                         (c.https_ports, device_http, True),
-                                        (c.mqtt_ports, self.mqtt.handle, False),
-                                        (c.mqtts_ports, self.mqtt.handle, True)):
+                                        (c.mqtt_ports, device_mqtt, False),
+                                        (c.mqtts_ports, device_mqtt, True)):
                 for port in ports:
-                    await self._listen(handler, c.bind, port, tls)
-            await self._listen(control_http, c.api_bind, c.api_port)
+                    await self._listen(handler, bind, port, tls)
+            if not c.watch:
+                await self._listen(control_http, c.api_bind, c.api_port)
             if c.dns_port is not None:
                 self.dns_transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
                     lambda: DNSServer(c.address, c.upstream_dns or None),
-                    local_addr=(c.bind, c.dns_port))
+                    local_addr=(bind, c.dns_port))
         except OSError:
             await self.stop()
             raise
-        log.info("ready: devices should reach this server at %s", c.address)
+        log.info("%s: devices should reach this server at %s",
+                 "watching only" if c.watch else "ready", c.address)
 
     async def stop(self) -> None:
         for listener in self.listeners:

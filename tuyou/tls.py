@@ -6,6 +6,7 @@ Tuya identities are raw bytes, so this drives OpenSSL through pyOpenSSL instead.
 import asyncio
 import datetime
 import logging
+import struct
 from pathlib import Path
 
 from cryptography import x509
@@ -25,6 +26,10 @@ _lib, _ffi = SSL._lib, SSL._ffi
 CIPHERS = (b"PSK-AES128-CBC-SHA256:ECDHE-PSK-AES128-CBC-SHA256:"
            b"ECDHE+AESGCM:ECDHE+AES:kRSA+AESGCM:kRSA+AES:@SECLEVEL=0")
 HANDSHAKE_TIMEOUT = 20
+# TLS 1.2 suites that use a pre-shared key, from the IANA registry
+PSK_SUITES = {0x2C, 0x2D, 0x2E, *range(0x8A, 0x96), *range(0xA8, 0xBA), *range(0xC033, 0xC03C),
+              *range(0xC0A4, 0xC0A6), *range(0xC0A8, 0xC0AC), *range(0xCCAB, 0xCCAF),
+              *range(0xD001, 0xD006)}
 
 
 def ensure_certificates(folder: Path) -> tuple[Path, Path, bytes]:
@@ -61,6 +66,32 @@ def ensure_certificates(folder: Path) -> tuple[Path, Path, bytes]:
     ca_der = ca.public_bytes(serialization.Encoding.DER)
     ca_path.write_bytes(ca_der)
     return cert_path, key_path, ca_der
+
+
+def describe_hello(data: bytes) -> str:
+    """Say what a client's first TLS message shows about how it checks the server."""
+    if data[:1] != b"\x16" or data[5:6] != b"\x01":
+        return "not TLS"
+    try:
+        pos = 43 + 1 + data[43]  # fixed fields, then the session id
+        size = int.from_bytes(data[pos:pos + 2], "big")
+        raw = data[pos + 2:pos + 2 + size]
+        suites = [int.from_bytes(raw[i:i + 2], "big") for i in range(0, len(raw), 2)]
+        pos += 2 + size
+        pos += 1 + data[pos]  # compression methods
+        end = pos + 2 + int.from_bytes(data[pos:pos + 2], "big")
+        pos, name = pos + 2, ""
+        while pos + 4 <= min(end, len(data)):
+            kind, size = struct.unpack_from(">HH", data, pos)
+            if kind == 0:  # server name
+                name = data[pos + 9:pos + 4 + size].decode("ascii", "replace")
+            pos += 4 + size
+    except (IndexError, struct.error):
+        return "an unreadable TLS greeting"
+    suites = [s for s in suites if s not in (0x00FF, 0x5600)]  # signals, not ciphers
+    psk = [s for s in suites if s in PSK_SUITES]
+    kind = ("PSK" if len(psk) == len(suites) else "PSK or certificate") if psk else "certificate"
+    return f"{kind}, for {name or 'no name'}, ciphers {' '.join(f'{s:04x}' for s in suites)}"
 
 
 class DeviceTLS:
@@ -106,6 +137,7 @@ class DeviceTLS:
         tls_writer = TLSWriter(conn, writer)
 
         async def handshake():
+            greeted = False
             while True:
                 try:
                     conn.do_handshake()
@@ -115,6 +147,10 @@ class DeviceTLS:
                     data = await reader.read(16384)
                     if not data:
                         raise ConnectionError("closed during TLS handshake") from None
+                    if not greeted:
+                        greeted = True
+                        peer = writer.get_extra_info("peername") or ("?",)
+                        log.info("%s starts TLS: %s", peer[0], describe_hello(data))
                     conn.bio_write(data)
                 finally:
                     tls_writer.flush()
